@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cube Jump - Salta las Espinas</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            font-family: 'Arial', sans-serif;
+            color: white;
+        }
+
+        .game-container {
+            text-align: center;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 30px;
+            border-radius: 20px;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+        }
+
+        h1 {
+            margin-bottom: 20px;
+            font-size: 2.5em;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+        }
+
+        canvas {
+            border: 4px solid white;
+            border-radius: 10px;
+            background: linear-gradient(to bottom, #87CEEB 0%, #E0F6FF 100%);
+            display: block;
+            margin: 0 auto;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+        }
+
+        .info {
+            margin-top: 20px;
+            display: flex;
+            justify-content: space-around;
+            gap: 30px;
+        }
+
+        .score, .high-score {
+            font-size: 1.5em;
+            font-weight: bold;
+            padding: 10px 20px;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+        }
+
+        .instructions {
+            margin-top: 15px;
+            font-size: 1.1em;
+            opacity: 0.9;
+        }
+
+        .game-over {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.8);
+            padding: 40px;
+            border-radius: 15px;
+            display: none;
+            text-align: center;
+        }
+
+        .game-over h2 {
+            font-size: 3em;
+            margin-bottom: 20px;
+            color: #ff6b6b;
+        }
+
+        .game-over p {
+            font-size: 1.5em;
+            margin-bottom: 20px;
+        }
+
+        .game-over button {
+            font-size: 1.2em;
+            padding: 15px 40px;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .game-over button:hover {
+            background: #45a049;
+            transform: scale(1.05);
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <h1>🎮 Cube Jump 🎮</h1>
+        <canvas id="gameCanvas" width="800" height="400"></canvas>
+        <div class="info">
+            <div class="score">Puntuación: <span id="score">0</span></div>
+            <div class="high-score">Récord: <span id="highScore">0</span></div>
+        </div>
+        <div class="instructions">
+            Presiona <strong>ESPACIO</strong> o <strong>FLECHA ARRIBA</strong> para saltar
+        </div>
+    </div>
+
+    <div class="game-over" id="gameOver">
+        <h2>¡Game Over!</h2>
+        <p>Puntuación Final: <span id="finalScore">0</span></p>
+        <button onclick="restartGame()">Jugar de Nuevo</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const gameOverDiv = document.getElementById('gameOver');
+        const scoreElement = document.getElementById('score');
+        const highScoreElement = document.getElementById('highScore');
+        const finalScoreElement = document.getElementById('finalScore');
+
+        let gameRunning = true;
+        let score = 0;
+        let highScore = localStorage.getItem('highScore') || 0;
+        highScoreElement.textContent = highScore;
+
+        const player = {
+            x: 100,
+            y: 300,
+            width: 40,
+            height: 40,
+            velocityY: 0,
+            jumping: false,
+            gravity: 0.6,
+            jumpPower: -13
+        };
+
+        const ground = {
+            y: 340,
+            height: 60
+        };
+
+        let obstacles = [];
+        let frameCount = 0;
+        let gameSpeed = 5;
+
+        class Obstacle {
+            constructor() {
+                this.width = 30;
+                this.height = 40;
+                this.x = canvas.width;
+                this.y = ground.y - this.height;
+                this.passed = false;
+            }
+
+            update() {
+                this.x -= gameSpeed;
+            }
+
+            draw() {
+                ctx.fillStyle = '#8B4513';
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+                
+                const spikeCount = 5;
+                const spikeWidth = this.width / spikeCount;
+                ctx.fillStyle = '#FF4444';
+                
+                for (let i = 0; i < spikeCount; i++) {
+                    ctx.beginPath();
+                    ctx.moveTo(this.x + i * spikeWidth, this.y + this.height);
+                    ctx.lineTo(this.x + i * spikeWidth + spikeWidth / 2, this.y);
+                    ctx.lineTo(this.x + (i + 1) * spikeWidth, this.y + this.height);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+                
+                ctx.strokeStyle = '#CC0000';
+                ctx.lineWidth = 2;
+                for (let i = 0; i < spikeCount; i++) {
+                    ctx.beginPath();
+                    ctx.moveTo(this.x + i * spikeWidth, this.y + this.height);
+                    ctx.lineTo(this.x + i * spikeWidth + spikeWidth / 2, this.y);
+                    ctx.lineTo(this.x + (i + 1) * spikeWidth, this.y + this.height);
+                    ctx.stroke();
+                }
+            }
+
+            collidesWith(player) {
+                return player.x < this.x + this.width &&
+                       player.x + player.width > this.x &&
+                       player.y < this.y + this.height &&
+                       player.y + player.height > this.y;
+            }
+        }
+
+        function drawPlayer() {
+            const gradient = ctx.createLinearGradient(player.x, player.y, player.x + player.width, player.y + player.height);
+            gradient.addColorStop(0, '#FFD700');
+            gradient.addColorStop(1, '#FFA500');
+            
+            ctx.fillStyle = gradient;
+            ctx.fillRect(player.x, player.y, player.width, player.height);
+            
+            ctx.strokeStyle = '#FF8C00';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(player.x, player.y, player.width, player.height);
+            
+            ctx.fillStyle = '#333';
+            ctx.fillRect(player.x + 10, player.y + 10, 8, 8);
+            ctx.fillRect(player.x + 22, player.y + 10, 8, 8);
+            
+            ctx.fillStyle = '#FF6B6B';
+            ctx.fillRect(player.x + 10, player.y + 25, 20, 5);
+        }
+
+        function drawGround() {
+            ctx.fillStyle = '#8B7355';
+            ctx.fillRect(0, ground.y, canvas.width, ground.height);
+            
+            ctx.fillStyle = '#6B5345';
+            for (let i = 0; i < canvas.width; i += 40) {
+                ctx.fillRect(i, ground.y, 35, 5);
+            }
+            
+            ctx.fillStyle = '#90EE90';
+            for (let i = 0; i < canvas.width; i += 60) {
+                ctx.fillRect(i, ground.y - 5, 3, 5);
+                ctx.fillRect(i + 5, ground.y - 8, 3, 8);
+                ctx.fillRect(i + 10, ground.y - 5, 3, 5);
+            }
+        }
+
+        function drawClouds() {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+            const cloudY = 50 + Math.sin(frameCount * 0.01) * 10;
+            
+            ctx.beginPath();
+            ctx.arc(100, cloudY, 20, 0, Math.PI * 2);
+            ctx.arc(130, cloudY, 25, 0, Math.PI * 2);
+            ctx.arc(160, cloudY, 20, 0, Math.PI * 2);
+            ctx.fill();
+            
+            ctx.beginPath();
+            ctx.arc(600, cloudY + 30, 25, 0, Math.PI * 2);
+            ctx.arc(635, cloudY + 30, 30, 0, Math.PI * 2);
+            ctx.arc(670, cloudY + 30, 25, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function updatePlayer() {
+            player.velocityY += player.gravity;
+            player.y += player.velocityY;
+
+            if (player.y + player.height >= ground.y) {
+                player.y = ground.y - player.height;
+                player.velocityY = 0;
+                player.jumping = false;
+            }
+        }
+
+        function jump() {
+            if (!player.jumping && gameRunning) {
+                player.velocityY = player.jumpPower;
+                player.jumping = true;
+            }
+        }
+
+        function spawnObstacle() {
+            if (frameCount % 120 === 0) {
+                obstacles.push(new Obstacle());
+            }
+        }
+
+        function updateObstacles() {
+            obstacles.forEach((obstacle, index) => {
+                obstacle.update();
+
+                if (!obstacle.passed && obstacle.x + obstacle.width < player.x) {
+                    obstacle.passed = true;
+                    score++;
+                    scoreElement.textContent = score;
+                    
+                    if (score > highScore) {
+                        highScore = score;
+                        highScoreElement.textContent = highScore;
+                        localStorage.setItem('highScore', highScore);
+                    }
+                }
+
+                if (obstacle.collidesWith(player)) {
+                    gameOver();
+                }
+
+                if (obstacle.x + obstacle.width < 0) {
+                    obstacles.splice(index, 1);
+                }
+            });
+        }
+
+        function gameOver() {
+            gameRunning = false;
+            finalScoreElement.textContent = score;
+            gameOverDiv.style.display = 'block';
+        }
+
+        function restartGame() {
+            gameRunning = true;
+            score = 0;
+            scoreElement.textContent = score;
+            obstacles = [];
+            player.y = 300;
+            player.velocityY = 0;
+            player.jumping = false;
+            frameCount = 0;
+            gameSpeed = 5;
+            gameOverDiv.style.display = 'none';
+            gameLoop();
+        }
+
+        function gameLoop() {
+            if (!gameRunning) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            drawClouds();
+            drawGround();
+            drawPlayer();
+
+            updatePlayer();
+            spawnObstacle();
+            updateObstacles();
+
+            obstacles.forEach(obstacle => obstacle.draw());
+
+            if (frameCount % 500 === 0 && gameSpeed < 10) {
+                gameSpeed += 0.5;
+            }
+
+            frameCount++;
+            requestAnimationFrame(gameLoop);
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' || e.code === 'ArrowUp') {
+                e.preventDefault();
+                jump();
+            }
+        });
+
+        canvas.addEventListener('click', jump);
+
+        gameLoop();
+    </script>
+</body>
+</html>
